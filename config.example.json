@@ -1,0 +1,16 @@
+{
+  "photo_root": "~/Pictures/wedding",
+  "sets": { "원본": "원본-jpg", "필름": "필름-jpg" },
+  "select_dir": "셀렉본",
+  "voters": ["신랑", "신부"],
+  "total": 30,
+  "tags": [
+    { "key": "C", "name": "청첩장", "suffix": "(선수정)", "need": 6 },
+    { "key": "L", "name": "20인치 액자", "suffix": "(20인치)", "need": 1 },
+    { "key": "S", "name": "8인치 액자", "suffix": "(8인치)", "need": 2 },
+    { "key": "B", "name": "컬러변환", "suffix": "(컬러변환요청)" }
+  ],
+  "album": { "total": 20, "suffix": "(앨범{n}P)" },
+  "extra_cost": "",
+  "export_note": "업체에 보내는 것은 직접 해 주세요"
+}

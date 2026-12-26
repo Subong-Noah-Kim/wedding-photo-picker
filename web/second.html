@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>웨딩 셀렉 · 보조 화면</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden; font-family: -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  #stage { position: fixed; inset: 0; display: flex; }
+  #stage.col { flex-direction: column; }
+  .cell { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .cell img { display: block; flex: none; transition: transform .15s; }
+  .frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; border: 0 solid transparent; pointer-events: none; }
+  .cell.O .frame { border-color: #34c759; }
+  .cell.K .frame { border-color: #ffd60a; }
+  .cell.X img { opacity: .4; }
+  .pair .cell { cursor: pointer; }
+  .pair.col .cell + .cell { border-top: 2px solid #333; }
+  .pair:not(.col) .cell + .cell { border-left: 2px solid #333; }
+  .arrow { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); border-radius: 6px; padding: 3px 10px; font-size: 18px; }
+  .six .cell { position: absolute; cursor: pointer; }
+  .six .frame { left: 0; top: 0; transform: none; }
+  .six .cell.O .frame { box-shadow: inset 0 0 0 6px #34c759; }
+  .six .cell.K .frame { box-shadow: inset 0 0 0 6px #ffd60a; }
+  .six .cell.cur .frame { box-shadow: inset 0 0 0 5px #0a84ff; }
+  .six .cell.cur.O .frame { box-shadow: inset 0 0 0 5px #0a84ff, inset 0 0 0 11px #34c759; }
+  .six .cell.cur.K .frame { box-shadow: inset 0 0 0 5px #0a84ff, inset 0 0 0 11px #ffd60a; }
+  .side { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #eee; background: rgba(0,0,0,.6); border-radius: 6px; padding: 4px 10px 4px 4px; pointer-events: none; }
+  .side b { background: #ff9f0a; color: #000; border-radius: 4px; padding: 0 8px; font-size: 18px; }
+  .side i { font-style: normal; } .side i.O { color: #34c759; } .side i.X { color: #ff6b6b; }
+  .acts { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; gap: 8px; }
+  .acts button { font: inherit; font-size: 14px; color: #eee; background: rgba(40,40,42,.85); border: 1px solid #666; border-radius: 8px; padding: 6px 16px; cursor: pointer; }
+  .acts button.O { background: #34c759; color: #000; } .acts button.X { background: #ff6b6b; color: #000; }
+  .name { position: absolute; left: 12px; bottom: 12px; font-size: 11px; color: #ddd; background: rgba(0,0,0,.5); border-radius: 4px; padding: 1px 6px; pointer-events: none; }
+  #bar { position: fixed; right: 10px; top: 10px; display: flex; gap: 6px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2; }
+  #bar.on { opacity: 1; pointer-events: auto; }
+  #bar button { font: inherit; font-size: 13px; color: #eee; background: rgba(40,40,42,.92); border: 1px solid #555; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  #label { position: fixed; right: 8px; bottom: 8px; font-size: 12px; color: #ccc; background: rgba(0,0,0,.55); border-radius: 4px; padding: 2px 8px; }
+  #label b.O { color: #34c759; } #label b.X { color: #ff6b6b; } #label b.K { color: #ffd60a; }
+  #msg { white-space: pre-line; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.8; color: #999; padding: 20px; }
+  #tip { position: fixed; left: 50%; top: 24px; transform: translateX(-50%); background: #333; border-radius: 8px; padding: 10px 16px; font-size: 14px; line-height: 1.6; text-align: center; transition: opacity .4s; }
+  #err { position: fixed; left: 0; right: 0; top: 0; background: #c0392b; color: #fff; padding: 12px 16px; font-weight: 600; text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="msg">본 화면을 기다리는 중이에요.<br>셀렉 화면에서 [보조 화면] 버튼으로 열어 주세요.</div>
+<div id="label" hidden></div>
+<div id="bar"><button id="fillBtn"></button><button id="sixBtn"></button><button id="abBtn"></button><button id="fullBtn">전체 화면 (F)</button></div>
+<div id="tip">이 창을 확장 디스플레이로 옮기고 <b>F</b>를 누르면 전체 화면이 돼요 · <b>G</b> 6장씩 보기 · <b>T</b> A/B 비교<br>단축키는 이 창에서 눌러도 똑같이 동작해요</div>
+<div id="err" hidden></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search), n = +q.get("n") || 1;   // n: 보조 화면 번호(1, 2)
+const ch = new BroadcastChannel("wedding-second-" + q.get("ch"));
+if (n > 1) document.title += " " + n;
+const cache = new Map();   // id → 불러온 Image (최근 24장)
+let cur = null, last = null, seq = 0, shown = 0;
+// 보기 방식: one(1장) · six(6장) · ab(A/B 비교). 창마다 따로 기억
+let view = localStorage.getItem("secondView" + n) || (localStorage.getItem("secondSix" + n) === "1" ? "six" : "one"), fill = localStorage.getItem("secondFill" + n) === "1";
+let side = "A", abZoom = false;   // A/B 비교에서 O·X 가 적용될 쪽, 얼굴 확대
+
+function load(id) {
+  let c = cache.get(id);
+  if (c) cache.delete(id);
+  else {
+    const img = new Image();
+    img.src = "/orig/" + encodeURI(id);
+    // 창이 가려져 있으면 decode() 가 끝없이 기다릴 수 있어서, 다 받고 0.4초가 지나면 그냥 띄운다
+    const got = new Promise((r) => { img.onload = () => setTimeout(r, 400); img.onerror = r; });
+    c = { img, ready: Promise.race([img.decode().catch(() => {}), got]) };
+  }
+  cache.set(id, c);
+  while (cache.size > 24) cache.delete(cache.keys().next().value);
+  return c;
+}
+async function show(m) {
+  last = m;
+  const next = view === "six" && m.six ? m.six.next : m.next || [];
+  if (view === "six" && m.six) m = { ...m, mode: "six", photos: m.six.photos };
+  if (view === "ab" && m.ab) {
+    const ps = m.ab.photos, live = ps.find((p) => p.live);
+    if (live) side = live.side; else if (ps.length && !ps.some((p) => p.side === side)) side = ps[0].side;
+    m = ps.length ? { ...m, mode: "ab", photos: ps, zoom: abZoom }
+      : { ...m, mode: "none", photos: [], label: "비교할 사진을 담아 주세요\n셀렉 화면에서 사진을 보면서 Q를 누르면 A, W를 누르면 B에 담겨요" };
+  }
+  const k = ++seq;
+  $("#err").hidden = !m.err; $("#err").textContent = m.err;
+  const cs = (m.photos || []).map((p) => load(p.id));
+  await Promise.all(cs.map((c) => c.ready));
+  if (k < shown) return;          // 더 나중 사진이 이미 떠 있으면 버린다. 빨리 넘길 때 중간 장은 그대로 보여 준다.
+  shown = k; cur = m;
+  const none = m.mode === "none";
+  $("#msg").hidden = !none; $("#msg").textContent = none ? m.label : "";
+  $("#label").hidden = none;
+  const cells = (m.photos || []).map((p, i) => {
+    const d = document.createElement("div");
+    d.className = "cell " + p.mark;
+    d.append(cs[i].img, Object.assign(document.createElement("div"), { className: "frame" }));
+    if (m.mode === "six") {
+      if (i === m.six.cur) d.classList.add("cur");
+      d.append(Object.assign(document.createElement("div"), { className: "name", textContent: p.file.replace(/\.[^.]+$/, "") }));
+      d.onclick = () => ch.postMessage({ type: "jump", id: p.id });
+    }
+    if (m.mode === "ab") {
+      if (p.side === side) d.classList.add("cur");
+      d.append(sideLabel(p, m.ab.user), actButtons(p));
+      d.onclick = () => { if (!cur.photos.some((x) => x.live)) { side = p.side; show(last); } };
+    }
+    return d;
+  });
+  $("#stage").replaceChildren(...cells);
+  const p = none ? null : m.photos[0];
+  const mark = { O: "O 고름", X: "X 버림", K: "★ 남김" };
+  if (m.mode === "ab") {
+    $("#label").hidden = m.photos.length > 1;
+    $("#label").textContent = "본 화면에서 다른 사진으로 넘기면 옆에 나란히 보여요";
+  } else if (m.mode === "six") $("#label").textContent = `${m.six.at + 1}–${m.six.at + m.photos.length} / ${m.six.total}`;
+  else $("#label").innerHTML = none ? "" : (m.mode === "one" ? `${p.mark ? `<b class="${p.mark}">${mark[p.mark] || p.mark}</b> · ` : ""}${p.file.replace(/\.[^.]+$/, "")} · ` : "") + m.label;
+  layout();
+  for (const id of next) load(id);
+}
+function sideLabel(p, user) {
+  const d = Object.assign(document.createElement("div"), { className: "side" });
+  const t = (tag, text, cls = "") => d.append(Object.assign(document.createElement(tag), { textContent: text, className: cls }));
+  t("b", p.side);
+  t("span", p.file.replace(/\.[^.]+$/, "") + (p.live ? " · 지금 보는 사진" : ""));
+  if (p.mark) t("i", `${user} ${p.mark}`, p.mark); else if (!p.can) t("span", `${user} 대상 아님`);
+  return d;
+}
+function actButtons(p) {
+  const d = Object.assign(document.createElement("div"), { className: "acts" });
+  const add = (text, cls, msg) => {
+    const b = Object.assign(document.createElement("button"), { textContent: text, className: cls });
+    b.onclick = (e) => { e.stopPropagation(); b.blur(); ch.postMessage(msg); };
+    d.append(b);
+  };
+  if (p.can) for (const v of ["O", "X"]) add(v, p.mark === v ? v : "", { type: "abPick", id: p.id, v });
+  add(p.live ? `${p.side}에 담기` : "빼기", "", { type: "pin", side: p.side, id: p.id });
+  return d;
+}
+// 6장 배치: 줄마다 높이를 맞춰 사진끼리 붙인다. 자르지 않고 가장 크게 들어가는 크기를 쓴다. 꽉 채우기(fill)면 칸을 똑같이 나누고 넘치는 부분을 자른다.
+function rowsOf(asp, cols, W, H) {
+  const rows = [];
+  for (let i = 0; i < asp.length; i += cols) rows.push(asp.slice(i, i + cols));
+  const avg = asp.reduce((a, b) => a + b, 0) / asp.length;
+  const sums = rows.map((r) => r.reduce((a, b) => a + b, 0) + (cols - r.length) * avg);   // 덜 찬 마지막 줄은 빈칸이 있는 셈 친다
+  const w = Math.min(W, H / sums.reduce((a, s) => a + 1 / s, 0));
+  return { rows, w, hs: sums.map((s) => w / s), used: rows.reduce((a, r, i) => a + r.reduce((x, y) => x + y, 0) * (w / sums[i]) ** 2, 0) };
+}
+function layoutSix() {
+  const fill = fillOn();
+  const W = innerWidth, H = innerHeight, ps = cur.photos, cells = [...$("#stage").children];
+  const asp = ps.map((p, i) => { const im = cells[i].querySelector("img"); return (im.naturalWidth || p.w) / (im.naturalHeight || p.h); });
+  let cols = H > W ? 2 : 3;                                // 세로 화면 2×3, 가로 화면 3×2
+  if (ps.length < 6) cols = [1, 2, 3].filter((c) => c <= ps.length).sort((a, b) => rowsOf(asp, b, W, H).used - rowsOf(asp, a, W, H).used)[0];
+  cur.cols = cols;
+  const L = rowsOf(asp, cols, W, H), G = 1;                // G: 사진 사이 틈의 절반(px)
+  let y = fill ? 0 : (H - L.hs.reduce((a, b) => a + b, 0)) / 2, i = 0;
+  L.rows.forEach((r, ri) => {
+    const h = fill ? H / L.rows.length : L.hs[ri];
+    let x = fill ? 0 : (W - L.w) / 2;
+    for (const a of r) {
+      const w = fill ? W / r.length : a * h, c = cells[i], img = c.querySelector("img"), f = ps[i].face || [0.4, 0.3, 0.2, 0.2];
+      const x0 = Math.round(x), y0 = Math.round(y), x1 = Math.round(x + w), y1 = Math.round(y + h);
+      Object.assign(c.style, { left: x0 + G + "px", top: y0 + G + "px", width: x1 - x0 - 2 * G + "px", height: y1 - y0 - 2 * G + "px" });
+      const fx = (f[0] + f[2] / 2) * 100, fy = (f[1] + f[3] / 2) * 100;
+      // object-fit: cover 는 크롬에서 조금만 잘라도 사진이 흐리게 그려질 때가 있어서, 크기와 위치를 직접 정한다
+      const cw = x1 - x0 - 2 * G, ch = y1 - y0 - 2 * G, iw = fill ? Math.max(cw, ch * a) : cw, ih = fill ? Math.max(ch, cw / a) : ch;
+      Object.assign(img.style, { position: "absolute", width: iw + "px", height: ih + "px", left: ((cw - iw) * fx) / 100 + "px", top: ((ch - ih) * fy) / 100 + "px", transformOrigin: `${fx}% ${fy}%`,
+        transform: cur.zoom ? `scale(${Math.min(4, Math.max(2, 0.35 / Math.max(f[3], 0.05)))})` : "" });
+      Object.assign(c.querySelector(".frame").style, { width: "100%", height: "100%" });
+      x += w; i++;
+    }
+    y += h;
+  });
+}
+function layout() {
+  if (!cur || cur.mode === "none") return;
+  if (cur.mode === "six" || cur.mode === "ab") { $("#stage").className = "six"; return layoutSix(); }
+  const col = cur.mode === "pair" && innerHeight > innerWidth, pair = cur.mode === "pair";
+  $("#stage").className = (pair ? "pair" : "") + (col ? " col" : "");
+  [...$("#stage").children].forEach((cell, i) => {
+    const p = cur.photos[i], img = cell.querySelector("img");
+    const w = img.naturalWidth || p.w, h = img.naturalHeight || p.h;
+    // 테두리는 사진 바로 바깥에 두른다. O를 눌러도 사진 크기가 안 바뀌게 자리는 늘 비워 둔다. 확대 중에는 칸 전체에 두른다.
+    const b = pair ? 0 : Math.max(8, Math.round(Math.min(innerWidth, innerHeight) * 0.012));
+    const k = Math.min((cell.clientWidth - 2 * b) / w, (cell.clientHeight - 2 * b) / h);
+    const fr = cell.querySelector(".frame").style;
+    fr.borderWidth = b + "px";
+    fr.width = cur.zoom ? "100%" : w * k + 2 * b + "px"; fr.height = cur.zoom ? "100%" : h * k + 2 * b + "px";
+    img.style.position = "";
+    img.style.width = w * k + "px"; img.style.height = h * k + "px";
+    const f = p.face || [0.4, 0.3, 0.2, 0.2];
+    img.style.transformOrigin = `${(f[0] + f[2] / 2) * 100}% ${(f[1] + f[3] / 2) * 100}%`;
+    img.style.transform = cur.zoom ? `scale(${Math.min(4, Math.max(2, 0.35 / Math.max(f[3], 0.05)))})` : "";
+    if (pair) {
+      let a = cell.querySelector(".arrow");
+      if (!a) { a = document.createElement("div"); a.className = "arrow"; cell.append(a); }
+      a.textContent = i ? "→" : "←";
+      cell.onclick = () => send(i ? "ArrowRight" : "ArrowLeft");
+    }
+  });
+}
+const send = (key) => ch.postMessage({ type: "key", key });
+const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+const fillOn = () => fill && cur.mode === "six";        // A/B 비교는 늘 안 자르고 보여 준다
+const hello = () => ch.postMessage({ type: "hello", n, mode: view });
+let noteT;
+function note(text) {
+  const t = $("#tip"); t.textContent = text; t.style.opacity = 1;
+  clearTimeout(noteT); noteT = setTimeout(() => { t.style.opacity = 0; }, 3000);
+}
+ch.onmessage = (e) => { if (e.data.type === "show") show(e.data); if (e.data.type === "ping") hello(); if (e.data.type === "note") note(e.data.text); };
+addEventListener("pagehide", () => ch.postMessage({ type: "bye", n }));
+addEventListener("pageshow", (e) => { if (e.persisted) hello(); });
+addEventListener("resize", layout);
+function setMode(v, f) {
+  view = v; fill = f;
+  localStorage.setItem("secondView" + n, v); localStorage.setItem("secondFill" + n, f ? "1" : "0");
+  $("#sixBtn").textContent = v === "six" ? "1장 보기 (G)" : "6장 보기 (G)";
+  $("#abBtn").textContent = v === "ab" ? "1장 보기 (T)" : "A/B 비교 (T)";
+  $("#fillBtn").textContent = f ? "안 자르고 보기 (V)" : "꽉 채우기 (V)"; $("#fillBtn").hidden = v !== "six";
+  if (last) show(last);
+  hello();
+}
+const toggle = (v) => setMode(view === v ? "one" : v, fill);
+$("#sixBtn").onclick = (e) => { e.currentTarget.blur(); toggle("six"); };
+$("#abBtn").onclick = (e) => { e.currentTarget.blur(); toggle("ab"); };
+$("#fillBtn").onclick = (e) => { e.currentTarget.blur(); setMode(view, !fill); };
+$("#fullBtn").onclick = (e) => { e.currentTarget.blur(); full(); };
+let barT;
+addEventListener("mousemove", () => { $("#bar").classList.add("on"); clearTimeout(barT); barT = setTimeout(() => $("#bar").classList.remove("on"), 2000); });
+// A/B 비교 창의 키. 본 화면으로 그대로 보낼 키면 true
+function abKey(key) {
+  const live = cur.photos.find((p) => p.live), p = cur.photos.find((x) => x.side === side);
+  if (key === "q" || key === "w") return true;
+  if (live && /^(Arrow(Left|Right)|n)$/.test(key)) return true;     // 한 자리만 담았으면 ← → 로 옆 사진을 넘겨 본다
+  if (!live && /^Arrow/.test(key)) { const s = /Left|Up/.test(key) ? "A" : "B"; if (cur.photos.some((x) => x.side === s)) { side = s; show(last); } }
+  if (key === "z") { abZoom = !abZoom; show(last); }
+  if (key === "u") ch.postMessage({ type: "abUndo" });
+  if (p && (key === "o" || key === "x")) ch.postMessage({ type: "abPick", id: p.id, v: key.toUpperCase() });
+  if (p && key === "Enter") ch.postMessage({ type: "jump", id: p.id });
+  return false;
+}
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key;   // 한글 입력 상태에서도 동작
+  if (key === "f") { e.preventDefault(); return full(); }
+  if (key === "g" || key === "t") { e.preventDefault(); return toggle(key === "g" ? "six" : "ab"); }
+  if (key === "v" && view === "six") { e.preventDefault(); return setMode(view, !fill); }
+  if (cur && cur.mode === "six" && /^Arrow(Up|Down)$/.test(key)) { e.preventDefault(); return ch.postMessage({ type: "jump", d: key === "ArrowUp" ? -cur.cols : cur.cols }); }
+  if (e.key === "Escape" && document.fullscreenElement) return;
+  if (cur && cur.mode === "ab") { e.preventDefault(); if (abKey(key.length > 1 ? key : key.toLowerCase())) send(key); return; }
+  if (key.length > 1 && !/^(Arrow(Left|Right)|Enter|Escape|Backspace)$/.test(key)) return;
+  e.preventDefault(); send(key);
+});
+noteT = setTimeout(() => { $("#tip").style.opacity = 0; }, 8000);
+setMode(view, fill);
+</script>
+</body>
+</html>

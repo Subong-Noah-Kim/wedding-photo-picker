@@ -1,0 +1,12 @@
+# 사진, 고른 기록, 얼굴 분석 결과는 올리지 않는다
+config.json
+data/
+cache/
+samples/
+셀렉본/
+수정본/
+원본-jpg/
+필름-jpg/
+*.jsonl
+__pycache__/
+.DS_Store
