@@ -109,3 +109,8 @@ node --test tests/core.test.js
 
 ## 만든 방법
 [Claude Code](https://claude.com/claude-code)와 함께 만들었어요. 직접 사진을 고르면서 불편한 점을 찾고 방향을 정했고, 코드는 대부분 AI가 썼어요.
+
+## 라이선스
+[MIT](LICENSE). 저작권 표시와 라이선스 문구를 남기면 자유롭게 쓰고 고치고 배포할 수 있어요. 보증은 없어요.
+
+월드컵 대진을 섞는 난수 함수는 Tommy Ettinger의 [mulberry32](https://gist.github.com/tommyettinger/46a874533244883189143505d203312c)(퍼블릭 도메인)를 썼어요.

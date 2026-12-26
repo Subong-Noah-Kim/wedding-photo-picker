@@ -9,6 +9,8 @@ const WCcore = (() => {
   // 사진 위 작은 표시용 짧은 이름: 첫 글자가 서로 다르면 첫 글자만, 겹치면 이름 전체
   const shortName = (u) => (VOTERS.includes(u) && VOTERS.some((x) => x !== u && x[0] === u[0]) ? u : u[0]);
 
+  // 씨앗이 같으면 늘 같은 순서가 나오는 난수. Tommy Ettinger 의 mulberry32 (퍼블릭 도메인)
+  // https://gist.github.com/tommyettinger/46a874533244883189143505d203312c
   function mulberry32(seed) {
     let a = seed >>> 0;
     return () => {
